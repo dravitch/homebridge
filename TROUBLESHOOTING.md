@@ -22,6 +22,36 @@ Complete guide to diagnose and fix common issues with HomeBridge.
 
 ## Windows Issues
 
+### Tunnel authenticates, then drops in a loop
+
+**Symptoms:**
+- `rdp-tunnel.log` repeats "SSH tunnel exited / reconnecting" every few seconds
+- Relay `auth.log` shows the key accepted, then `disconnected by user`
+- Reverse port not listening on the relay
+
+**Cause:** OpenSSH for Windows refuses the SYSTEM private key because a regular user owns it or can read it (`UNPROTECTED PRIVATE KEY FILE`). This happens when the key was copied from the user profile.
+
+**Diagnose** (run ssh once as SYSTEM and capture stderr):
+```powershell
+$cmd='/c ssh -v -i C:\Windows\System32\config\systemprofile\.ssh\id_rsa -N -R <PORT>:127.0.0.1:22 -o ExitOnForwardFailure=yes tunnel@<RELAY_IP> > C:\HomeBridge\logs\diag.txt 2>&1'
+Register-ScheduledTask HB-Diag -Action (New-ScheduledTaskAction -Execute cmd.exe -Argument $cmd) -Principal (New-ScheduledTaskPrincipal -UserId SYSTEM -LogonType ServiceAccount) -Force
+Start-ScheduledTask HB-Diag; Start-Sleep 15; Stop-ScheduledTask HB-Diag; Unregister-ScheduledTask HB-Diag -Confirm:$false
+Get-Content C:\HomeBridge\logs\diag.txt -Tail 15
+```
+
+**Fix:**
+```powershell
+$k='C:\Windows\System32\config\systemprofile\.ssh\id_rsa'
+icacls $k /inheritance:r /setowner "*S-1-5-18"
+icacls $k /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)"
+icacls $k /remove "$env:USERDOMAIN\$env:USERNAME"
+Stop-ScheduledTask <TASK_NAME>; Start-ScheduledTask <TASK_NAME>
+```
+
+### setup-windows.ps1 stops at ssh-keyscan
+
+Under PowerShell 5.1 with `$ErrorActionPreference = "Stop"`, native stderr output aborts the script (`NativeCommandError`). Fixed in the script by calling `cmd /c "ssh-keyscan ... 2>nul"`.
+
 ### Tunnel Not Starting
 
 **Symptoms:**
