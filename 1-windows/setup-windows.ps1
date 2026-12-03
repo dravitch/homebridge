@@ -225,7 +225,7 @@ Set-Content -Path $systemScriptPath -Value $tunnelScript
 # user ("UNPROTECTED PRIVATE KEY FILE"). Owner must be SYSTEM, access SYSTEM +
 # Administrators only; otherwise the tunnel authenticates then drops in a loop.
 icacls.exe "$systemKeyPath" /inheritance:r | Out-Null
-icacls.exe "$systemKeyPath" /setowner "NT AUTHORITY\SYSTEM" | Out-Null
+icacls.exe "$systemKeyPath" /setowner "*S-1-5-18" | Out-Null
 icacls.exe "$systemKeyPath" /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" | Out-Null
 icacls.exe "$systemKeyPath" /remove "$env:USERDOMAIN\$env:USERNAME" | Out-Null
 icacls.exe "$systemScriptPath" /grant "SYSTEM:(R)" | Out-Null
