@@ -222,13 +222,14 @@ cat <<EOF
 
 From the Linux client (~/.ssh/config):
 
-  Host wsl
+  Host $(hostname -s)
       HostName localhost
       Port $REMOTE_PORT
       User $WSL_USER
-      ProxyJump $RELAY_USER@$RELAY
+      ProxyJump $RELAY_USER@$RELAY:$RELAY_PORT
       IdentityFile ~/.ssh/homebridge
       IdentitiesOnly yes
+      HostKeyAlias $(hostname -s)
 
 Keep WSL running after Windows boot (PowerShell, as the Windows user):
 
