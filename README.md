@@ -126,6 +126,29 @@ The script will:
 
 ---
 
+## 🐧 WSL Access (optional)
+
+Reach a WSL distro (Ubuntu/Debian on Windows 11) over SSH through the same relay, with one command run **inside WSL**:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dravitch/homebridge/main/4-wsl/setup-wsl-tunnel.sh \
+  | bash -s -- --relay YOUR_RELAY_IP --pubkey "ssh-ed25519 AAAA... you@client"
+```
+
+The script enables systemd (first run only: then `wsl --shutdown` and run the command again), installs `openssh-server` and `autossh`, runs sshd on `127.0.0.1:2022` (keys only) and creates the `homebridge-wsl-tunnel` service: relay port `2223` → WSL port `2022`. It prints the tunnel key to add on the relay and the client config:
+
+```
+Host wsl
+    HostName localhost
+    Port 2223
+    User YOUR_WSL_USER
+    ProxyJump tunnel@YOUR_RELAY_IP
+```
+
+Options: `--relay-user`, `--relay-port`, `--remote-port`, `--local-port`, `--uninstall`. Logs: `journalctl -u homebridge-wsl-tunnel -f`.
+
+---
+
 ## 🔧 Usage
 
 ### SSH Connection
