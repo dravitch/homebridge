@@ -144,12 +144,19 @@ SSH keys are set up by the script. It reuses the HomeBridge key (`~/.ssh/homebri
 The script enables systemd (first run only: then `wsl --shutdown` and run the command again), installs `openssh-server` and `autossh`, runs sshd on `127.0.0.1:2022` (keys only) and creates the `homebridge-wsl-tunnel` service: relay port `2223` → WSL port `2022`. It prints the tunnel key to add on the relay and the client config:
 
 ```
-Host wsl
+Host labo
     HostName localhost
     Port 2223
     User YOUR_WSL_USER
     ProxyJump tunnel@YOUR_RELAY_IP
+    IdentityFile ~/.ssh/homebridge
+    IdentitiesOnly yes
+    HostKeyAlias labo
 ```
+
+`HostKeyAlias` stores the host key under the machine's name instead of `[localhost]:2223`. Without it, every machine reached through `localhost` on the relay shares one `known_hosts` entry, and a new machine on the same port triggers `REMOTE HOST IDENTIFICATION HAS CHANGED`.
+
+The client's own key must be authorized in WSL: run the script with `--pubkey "$(cat ~/.ssh/homebridge.pub)"` (content of the client's public key), or add it to `~/.ssh/authorized_keys` in WSL. Otherwise the client gets `Permission denied (publickey)`.
 
 Options: `--relay-user`, `--relay-port`, `--remote-port`, `--local-port`, `--uninstall`. Logs: `journalctl -u homebridge-wsl-tunnel -f`.
 
