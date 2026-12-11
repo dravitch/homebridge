@@ -156,7 +156,9 @@ if (Test-Path $userKeyPath) {
 
 # Configurer known_hosts
 $knownHostsPath = "$systemSshDir\known_hosts"
-$serverKey = & ssh-keyscan -H $RelayServer 2>$null
+# Via cmd: under PowerShell 5.1 with ErrorActionPreference=Stop, native stderr
+# (ssh-keyscan prints its banner there) would abort the script.
+$serverKey = cmd /c "ssh-keyscan -H $RelayServer 2>nul"
 if ($serverKey) {
     Set-Content -Path $knownHostsPath -Value $serverKey
     Write-Host "  [OK] Relay ajouté à known_hosts" -ForegroundColor Green
@@ -219,8 +221,13 @@ while (`$true) {
 Set-Content -Path $systemScriptPath -Value $tunnelScript
 
 # Permissions
+# OpenSSH for Windows rejects a private key owned by or accessible to a regular
+# user ("UNPROTECTED PRIVATE KEY FILE"). Owner must be SYSTEM, access SYSTEM +
+# Administrators only; otherwise the tunnel authenticates then drops in a loop.
 icacls.exe "$systemKeyPath" /inheritance:r | Out-Null
-icacls.exe "$systemKeyPath" /grant "SYSTEM:(F)" | Out-Null
+icacls.exe "$systemKeyPath" /setowner "*S-1-5-18" | Out-Null
+icacls.exe "$systemKeyPath" /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" | Out-Null
+icacls.exe "$systemKeyPath" /remove "$env:USERDOMAIN\$env:USERNAME" | Out-Null
 icacls.exe "$systemScriptPath" /grant "SYSTEM:(R)" | Out-Null
 
 # Créer la tâche planifiée

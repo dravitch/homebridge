@@ -68,8 +68,13 @@ Invoke-WebRequest `
   -Uri "https://raw.githubusercontent.com/dravitch/homebridge/main/1-windows/setup-windows.ps1" `
   -OutFile "setup-windows.ps1"
 
-# Execute with your relay server IP
-.\setup-windows.ps1 -RelayServer "YOUR_RELAY_IP"
+# Copy your machine's config next to the script and edit it
+Copy-Item templates\config.env.papa config.env.papa   # or config.env.fille
+.\setup-windows.ps1 -Machine papa                      # or -Machine fille
+
+# Additional machine: create a config with a UNIQUE REVERSE_PORT and TASK_NAME
+# (e.g. REVERSE_PORT=2224, TASK_NAME=SSH-Reverse-Tunnel-3) and pass it explicitly:
+.\setup-windows.ps1 -Machine fille -ConfigFile .\config.env.mymachine
 ```
 
 The script will:
