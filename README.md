@@ -133,6 +133,8 @@ The script will:
 
 ## 🐧 WSL Access (optional)
 
+> Full procedure, key roles and troubleshooting: [docs/WSL-TUNNEL.md](docs/WSL-TUNNEL.md)
+
 Reach a WSL distro (Ubuntu/Debian on Windows 11) over SSH through the same relay, with one command run **inside WSL**:
 
 ```bash
