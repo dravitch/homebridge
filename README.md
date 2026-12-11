@@ -136,9 +136,10 @@ The script will:
 Reach a WSL distro (Ubuntu/Debian on Windows 11) over SSH through the same relay, with one command run **inside WSL**:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dravitch/homebridge/main/4-wsl/setup-wsl-tunnel.sh \
-  | bash -s -- --relay YOUR_RELAY_IP --pubkey "ssh-ed25519 AAAA... you@client"
+curl -fsSL https://raw.githubusercontent.com/dravitch/homebridge/main/4-wsl/setup-wsl-tunnel.sh | bash
 ```
+
+SSH keys are set up by the script. It reuses the HomeBridge key (`~/.ssh/homebridge` in WSL, or copied from `C:\Users\<you>\.ssh\homebridge`), reads the relay from `Host relay` in `~/.ssh/config`, installs a dedicated tunnel key on the relay and authorizes the HomeBridge key to log into WSL. With no HomeBridge key at all, it creates one and prints the single line to add on the relay. Without a `Host relay` entry, pass `--relay YOUR_RELAY_IP`.
 
 The script enables systemd (first run only: then `wsl --shutdown` and run the command again), installs `openssh-server` and `autossh`, runs sshd on `127.0.0.1:2022` (keys only) and creates the `homebridge-wsl-tunnel` service: relay port `2223` → WSL port `2022`. It prints the tunnel key to add on the relay and the client config:
 
