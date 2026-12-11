@@ -6,10 +6,22 @@
 #
 # One-line install (inside WSL, Ubuntu/Debian):
 #   curl -fsSL https://raw.githubusercontent.com/dravitch/homebridge/main/4-wsl/setup-wsl-tunnel.sh \
-#     | bash -s -- --relay RELAY_IP
+#     | bash
+#
+# SSH keys are handled by the script:
+#   - It looks for the HomeBridge key (~/.ssh/homebridge in WSL, or
+#     C:\Users\<you>\.ssh\homebridge on Windows), the one already used for
+#     the relay and the Windows tunnel. It copies it into WSL if needed.
+#   - That key is authorized to log into WSL: your clients that already
+#     reach Windows through the relay reach WSL with the same key.
+#   - A dedicated tunnel key is generated and installed on the relay
+#     automatically, using the HomeBridge key.
+#   - No HomeBridge key at all: one is generated, the script prints the
+#     single line to add on the relay, then you run the command again.
 #
 # Options:
-#   --relay HOST        Relay server (required)
+#   --relay HOST        Relay server (default: HostName of "Host relay" in ~/.ssh/config)
+#   --relay-key PATH    Key already accepted by the relay (default: ~/.ssh/homebridge)
 #   --relay-user USER   Account on the relay (default: tunnel)
 #   --relay-port PORT   SSH port of the relay (default: 22)
 #   --remote-port PORT  Port opened on the relay (default: 2223; 2222 = Windows tunnel)
@@ -28,10 +40,12 @@ REMOTE_PORT=2223
 LOCAL_PORT=2022
 PUBKEYS=()
 UNINSTALL=0
+RELAY_KEY=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --relay)       RELAY="$2"; shift 2 ;;
+    --relay-key)   RELAY_KEY="$2"; shift 2 ;;
     --relay-user)  RELAY_USER="$2"; shift 2 ;;
     --relay-port)  RELAY_PORT="$2"; shift 2 ;;
     --remote-port) REMOTE_PORT="$2"; shift 2 ;;
@@ -66,7 +80,11 @@ if [ "$UNINSTALL" -eq 1 ]; then
   echo "✅ Tunnel removed (key $KEY kept)"; exit 0
 fi
 
-[ -n "$RELAY" ] || { echo "❌ --relay is required"; exit 1; }
+if [ -z "$RELAY" ] && grep -qiE '^Host +relay *$' "$WSL_HOME/.ssh/config" 2>/dev/null; then
+  RELAY="$(ssh -G relay | awk '/^hostname /{print $2}')"
+  echo "ℹ️  Relay read from ~/.ssh/config: $RELAY"
+fi
+[ -n "$RELAY" ] || { echo "❌ No relay found: use --relay RELAY_IP"; exit 1; }
 
 # --------------------------------------------------------------------
 echo ""; echo "[1/6] Checking systemd..."
@@ -110,10 +128,36 @@ $SUDO systemctl restart ssh 2>/dev/null || $SUDO systemctl restart sshd
 echo "✅ sshd listening on 127.0.0.1:$LOCAL_PORT"
 
 # --------------------------------------------------------------------
-echo ""; echo "[4/6] Authorizing client keys..."
+echo ""; echo "[4/6] HomeBridge key and client access..."
 mkdir -p "$WSL_HOME/.ssh"; chmod 700 "$WSL_HOME/.ssh"
 touch "$WSL_HOME/.ssh/authorized_keys"; chmod 600 "$WSL_HOME/.ssh/authorized_keys"
-for k in "${PUBKEYS[@]+"${PUBKEYS[@]}"}"; do
+if [ -z "$RELAY_KEY" ]; then
+  RELAY_KEY="$WSL_HOME/.ssh/homebridge"
+  if [ ! -f "$RELAY_KEY" ]; then
+    WIN_KEY="$(ls /mnt/c/Users/*/.ssh/homebridge 2>/dev/null | head -1 || true)"
+    if [ -n "$WIN_KEY" ]; then
+      # /mnt/c files are 0777: copy them so ssh accepts the permissions
+      cp "$WIN_KEY" "$RELAY_KEY"; chmod 600 "$RELAY_KEY"
+      [ -f "$WIN_KEY.pub" ] && cp "$WIN_KEY.pub" "$RELAY_KEY.pub"
+      echo "ℹ️  HomeBridge key copied from Windows: $WIN_KEY"
+    fi
+  fi
+fi
+if [ ! -f "$RELAY_KEY" ]; then
+  ssh-keygen -t ed25519 -N "" -C "homebridge@$(hostname)" -f "$RELAY_KEY" >/dev/null
+  chown "$WSL_USER:" "$RELAY_KEY" "$RELAY_KEY.pub"
+  echo ""
+  echo "🔑 New HomeBridge key created. One time only, add it on the relay"
+  echo "   (from a machine that already reaches it, or the VPS console):"
+  echo ""
+  echo "   echo '$(cat "$RELAY_KEY.pub")' | sudo tee -a /home/$RELAY_USER/.ssh/authorized_keys"
+  echo ""
+  echo "   Copy $RELAY_KEY to your client as ~/.ssh/homebridge, then run this command again."
+  exit 3
+fi
+[ -f "$RELAY_KEY.pub" ] || ssh-keygen -y -f "$RELAY_KEY" > "$RELAY_KEY.pub"
+PUBKEYS+=("$(cat "$RELAY_KEY.pub")")
+for k in "${PUBKEYS[@]}"; do
   grep -qxF "$k" "$WSL_HOME/.ssh/authorized_keys" || echo "$k" >> "$WSL_HOME/.ssh/authorized_keys"
 done
 echo "✅ $(grep -c . "$WSL_HOME/.ssh/authorized_keys" || true) key(s) in authorized_keys"
@@ -122,7 +166,17 @@ echo "✅ $(grep -c . "$WSL_HOME/.ssh/authorized_keys" || true) key(s) in author
 echo ""; echo "[5/6] Tunnel key..."
 [ -f "$KEY" ] || ssh-keygen -t ed25519 -N "" -C "homebridge-wsl@$(hostname)" -f "$KEY" >/dev/null
 chown -R "$WSL_USER:" "$WSL_HOME/.ssh"
-echo "✅ $KEY"
+TUNNEL_PUB="$(cat "$KEY.pub")"
+if ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new \
+     -o IdentitiesOnly=yes -i "$RELAY_KEY" -p "$RELAY_PORT" "$RELAY_USER@$RELAY" \
+     "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && grep -qxF '$TUNNEL_PUB' ~/.ssh/authorized_keys || echo '$TUNNEL_PUB' >> ~/.ssh/authorized_keys"; then
+  echo "✅ Tunnel key installed on the relay"
+else
+  echo "❌ $RELAY_KEY is not accepted by $RELAY_USER@$RELAY. Add this line on the relay:"
+  echo "   echo '$(cat "$RELAY_KEY.pub")' | sudo tee -a /home/$RELAY_USER/.ssh/authorized_keys"
+  echo "   then run the command again."
+  exit 3
+fi
 
 # --------------------------------------------------------------------
 echo ""; echo "[6/6] Creating tunnel service..."
@@ -173,6 +227,8 @@ From the Linux client (~/.ssh/config):
       Port $REMOTE_PORT
       User $WSL_USER
       ProxyJump $RELAY_USER@$RELAY
+      IdentityFile ~/.ssh/homebridge
+      IdentitiesOnly yes
 
 Keep WSL running after Windows boot (PowerShell, as the Windows user):
 
